@@ -99,7 +99,10 @@ export function useBatch({ botBusy }) {
   }
 
   // Run Selected: the highlighted row is sent, and the driver moves the highlight on.
-  const runSelected = () => act("/api/batch/run", { mode: "current" });
+  const [adminMode, setAdminMode] = useState("regression");  // regression | human, sent with each run
+  const [adminWait, setAdminWait] = useState(10);  // human mode: minutes to wait for the admin
+  const runBody = { mode: "current", admin_mode: adminMode, admin_wait_min: Number(adminWait) || 10 };
+  const runSelected = () => act("/api/batch/run", runBody);
 
   // Run All Checked: starts at the highlighted row and runs each checked, pending row below it that the filter shows.
   // The page sends one Run request per line and waits for each to finish.
@@ -119,7 +122,7 @@ export function useBatch({ botBusy }) {
       for (const index of todo) {
         if (stopRef.current) break;
         await call("/api/batch/select", "POST", { index });
-        await call("/api/batch/run", "POST", { mode: "current" });
+        await call("/api/batch/run", "POST", runBody);
         for (;;) {
           const cur = await refresh();
           if (!cur || !isBusy(cur.state)) break;
@@ -154,5 +157,6 @@ export function useBatch({ botBusy }) {
     message, warnings, busy, runLoop, blocked, openFile, runSelected, runAllChecked, stop, setChecked, select,
     pause: () => act("/api/batch/pause"), resume: () => act("/api/batch/resume"),
     markAllPending: () => act("/api/batch/reset"),
+    adminMode, setAdminMode, adminWait, setAdminWait,
   };
 }

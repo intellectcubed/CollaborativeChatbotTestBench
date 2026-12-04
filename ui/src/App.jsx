@@ -4,6 +4,7 @@ import Tabs from "./components/Tabs.jsx";
 import BatchTab from "./tabs/BatchTab.jsx";
 import BotTab from "./tabs/BotTab.jsx";
 import CreateTab from "./tabs/CreateTab.jsx";
+import AdminTab from "./tabs/AdminTab.jsx";
 import { useSettings } from "./hooks/useSettings.js";
 import { useTheme } from "./hooks/useTheme.js";
 import { useUsage } from "./hooks/useUsage.js";
@@ -16,6 +17,7 @@ const TABS = [
   { id: "batch", label: "Batch" },
   { id: "create", label: "Create" },
   { id: "bot", label: "Bot" },
+  { id: "admin", label: "Admin" },
 ];
 
 // The page: the banner across the top and the tabs full width below it. Only one run goes at a time,
@@ -55,6 +57,7 @@ export default function App() {
       <main>
         <div hidden={tab !== "batch"}><BatchTab batch={batch} botBusy={botTabBusy} /></div>
         <div hidden={tab !== "create"}><CreateTab /></div>
+        {tab === "admin" && <AdminTab />}
         <div hidden={tab !== "bot"}><BotTab bot={bot} manual={manual} live={settings.live}
           batchBlocked={batch.busy || batch.runLoop} /></div>
       </main>

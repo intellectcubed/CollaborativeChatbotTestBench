@@ -59,3 +59,19 @@ class ReplayClient:
 
     def outbox(self, trace_id: str) -> list[dict]:
         return self._get(f"/api/traces/{trace_id}/outbox")
+
+    def admin_questions(self) -> dict:
+        """The admin view of the chatbot: {"questions": [...], "replies": [...]}. Test questions only: a replay-origin
+        question is kept in the test system and never posted to the real admin group."""
+        return self._get("/api/admin")
+
+    def admin_reply(self, ref: str, option: int, note: str = "") -> dict:
+        """Answer a test question as the admin would: the chatbot takes it as a choice, marked as a test."""
+        try:
+            r = self._http.post("/api/admin/reply", json={"ref": ref, "option": option, "note": note})
+        except httpx.HTTPError as exc:
+            raise ReplayError(f"replay tool not reachable: {type(exc).__name__}") from exc
+        if r.status_code >= 400:
+            detail = r.json().get("detail", "") if r.headers.get("content-type", "").startswith("application/json") else ""
+            raise ReplayError(f"admin reply refused ({r.status_code}) {detail}".strip())
+        return r.json()

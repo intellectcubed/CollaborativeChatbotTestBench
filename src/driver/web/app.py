@@ -45,6 +45,14 @@ class RunRequest(BaseModel):
     mode: str  # all | range | current (the selected row)
     start: date | None = None
     end: date | None = None
+    admin_mode: str = "regression"  # regression: record an admin question and continue; human: wait for the answer
+    admin_wait_min: float = 10  # human mode: minutes to wait for the admin before the line times out
+
+
+class AdminReplyRequest(BaseModel):
+    ref: str
+    option: int
+    note: str = ""
 
 
 class ManualSendRequest(BaseModel):
@@ -189,13 +197,16 @@ def create_app(client: ReplayClient | None = None, poll_s: float = 1.0, timeout_
             raise HTTPException(422, "mode must be all, range or current")
         if req.mode == "range" and (req.start is None or req.end is None):
             raise HTTPException(422, "a range needs a start and an end date")
+        if req.admin_mode not in ("regression", "human"):
+            raise HTTPException(422, "admin_mode must be regression or human")
         runner = current()
         live = settings_state["live"]  # the Live Calendar checkbox, global
         try:
             if req.mode == "current":
-                runner.start_current(live=live)
+                runner.start_current(live=live, admin_mode=req.admin_mode, admin_wait_min=req.admin_wait_min)
             else:
-                runner.start(req.mode, req.start, req.end, live=live)
+                runner.start(req.mode, req.start, req.end, live=live, admin_mode=req.admin_mode,
+                             admin_wait_min=req.admin_wait_min)
         except RuntimeError as exc:
             raise HTTPException(409, str(exc))
         return {"ok": True}
@@ -230,6 +241,22 @@ def create_app(client: ReplayClient | None = None, poll_s: float = 1.0, timeout_
         except RuntimeError as exc:
             raise HTTPException(409, str(exc))
         return {"ok": True}
+
+    @app.get("/api/admin")
+    def admin_view():
+        """The admin questions and replies from the replay tool (test traffic only)."""
+        try:
+            return client.admin_questions()
+        except ReplayError as exc:
+            raise HTTPException(502, str(exc))
+
+    @app.post("/api/admin/reply")
+    def admin_reply(req: AdminReplyRequest):
+        """Answer a test question as the admin. The chatbot takes it as a choice; nothing is posted to the real group."""
+        try:
+            return client.admin_reply(req.ref, req.option, req.note)
+        except ReplayError as exc:
+            raise HTTPException(502, str(exc))
 
     @app.get("/api/roster")
     def roster():

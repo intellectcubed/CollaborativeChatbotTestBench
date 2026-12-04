@@ -25,6 +25,9 @@ export default function MessageList({ lines, current, onSelect, onCheck, empty }
                   {ln.status === "done" && !ln.replies.length ? "done (no reply)" : ln.status}
                   {ln.trace_id && <div className="status"><TraceId id={ln.trace_id} /> · {ln.trace_status || ""}</div>}
                   {ln.tokens && <div className="status">model tokens in {ln.tokens.input} · out {ln.tokens.output}</div>}
+                  {ln.admin && <div className="status">admin: {ln.admin.mode === "human"
+                    ? (ln.admin.result === "waiting" ? "waiting for the admin's answer" : `answered: ${ln.admin.result}`)
+                    : "question recorded"}{ln.admin.ref ? ` · ref ${ln.admin.ref}` : ""}</div>}
                   {ln.error && <div className="err">{ln.error}</div>}
                 </td>
                 <td>

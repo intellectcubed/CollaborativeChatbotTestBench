@@ -22,7 +22,8 @@ export default function BatchTab({ batch, botBusy }) {
           message={b.filterMsg} disabled={!hasBatch} />
         <RunPanel runSelected={b.runSelected} runAllChecked={b.runAllChecked}
           selectedDisabled={b.blocked || status?.current == null}
-          allDisabled={b.blocked || !hasBatch} />
+          allDisabled={b.blocked || !hasBatch}
+          adminMode={b.adminMode} setAdminMode={b.setAdminMode} adminWait={b.adminWait} setAdminWait={b.setAdminWait} />
         <ControlPanel state={status?.state} pause={b.pause} resume={b.resume} stop={b.stop}
           markAllPending={b.markAllPending} markDisabled={b.blocked || !hasBatch} message={b.message} />
       </div>

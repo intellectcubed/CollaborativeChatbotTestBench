@@ -4,6 +4,7 @@ Run modes: all checked pending lines; the lines whose dates fall in a range; or 
 Pause takes effect after the message in progress has finished. Stop does the same and leaves the rest pending.
 """
 
+import re
 import threading
 import uuid
 
@@ -16,7 +17,10 @@ from typing import Literal
 from driver.api.replay import WORKING, ReplayClient, ReplayError, model_tokens
 from driver.batches.files import NY, Batch, Message
 
-Status = Literal["pending", "sending", "waiting", "done", "not_processed", "timeout", "failed", "skipped"]
+Status = Literal["pending", "sending", "waiting", "awaiting_admin", "done", "not_processed", "timeout", "failed", "skipped"]
+ADMIN_MODES = ("regression", "human")  # regression: record the admin question and continue; human: wait for the answer
+ANSWERED = {"applied", "no_action", "other"}  # an admin question that was answered (the calendar may have changed)
+QUESTION_REF = re.compile(r"Ref ([0-9A-F]{4})\.")
 FINAL_NOT_PROCESSED = {"dropped", "uncertain", "ignored", "duplicate"}  # POST /api/send statuses that never reach the chatbot
 
 
@@ -32,6 +36,7 @@ class Line:
     error: str | None = None
     touched: int = 0  # the batch version at which this row last changed
     tokens: dict | None = None  # the model tokens this message used, once its trace is done
+    admin: dict | None = None  # the admin question this message raised: {ref, mode, result, chosen}
 
 
 class Runner:
@@ -48,6 +53,8 @@ class Runner:
         self.batch_id = uuid.uuid4().hex  # a new batch gets a new id, so the page starts again
         self.state = "idle"  # idle | running | paused
         self.live = False
+        self.admin_mode = "regression"  # how an admin question is handled: regression | human
+        self.admin_wait_s = 600.0  # human mode: how long to wait for the admin before the line times out
         self._lock = threading.Lock()
         self._resume = threading.Event()
         self._stop = False
@@ -57,13 +64,14 @@ class Runner:
     # ---- control
 
     def start(self, mode: Literal["all", "range"], start: date | None = None, end: date | None = None,
-              live: bool = False) -> None:
+              live: bool = False, admin_mode: str = "regression", admin_wait_min: float = 10) -> None:
         with self._lock:
             if self.state != "idle":
                 raise RuntimeError("a run is already in progress")
             queue = [ln for ln in self.lines if ln.checked and ln.status == "pending" and self._in_range(ln, start, end)]
             if not queue:
                 raise RuntimeError("nothing to run: no checked, pending lines in that selection")
+            self._set_admin(admin_mode, admin_wait_min)
             self._claim()
             self._launch(queue, once=False, live=live)
 
@@ -74,19 +82,26 @@ class Runner:
                 raise RuntimeError("wait for the run to finish before choosing a row")
             self.current = index
 
-    def start_current(self, live: bool = False) -> None:
+    def start_current(self, live: bool = False, admin_mode: str = "regression", admin_wait_min: float = 10) -> None:
         """Send the selected row, whatever its check box and status. When it finishes, the next row is selected."""
         with self._lock:
             if self.state != "idle":
                 raise RuntimeError("a run is already in progress")
             if self.current is None:
                 raise RuntimeError("choose a row first")
+            self._set_admin(admin_mode, admin_wait_min)
             self._claim()
             ln = self.lines[self.current]
             ln.status, ln.trace_id, ln.trace_status, ln.replies, ln.error = "pending", None, None, [], None
             ln.tokens = None
             self._touch(ln)
             self._launch([ln], once=True, live=live)
+
+    def _set_admin(self, admin_mode: str, admin_wait_min: float) -> None:
+        """Called with the lock held."""
+        if admin_mode not in ADMIN_MODES:
+            raise RuntimeError("admin mode must be one of " + ", ".join(ADMIN_MODES))
+        self.admin_mode, self.admin_wait_s = admin_mode, max(0.0, float(admin_wait_min)) * 60
 
     def _claim(self) -> None:
         """Called with the lock held. Refuses while a bot run holds the shared gate."""
@@ -207,7 +222,51 @@ class Runner:
         except ReplayError as exc:
             self._finish(ln, "failed", trace_status=trace.get("status"), error=str(exc))
             return
-        self._finish(ln, "done", trace_status=trace.get("status"), replies=replies, tokens=model_tokens(trace))
+        question = next((r for r in replies if r.get("kind") == "admin_question"), None)
+        if question is None:
+            self._finish(ln, "done", trace_status=trace.get("status"), replies=replies, tokens=model_tokens(trace))
+            return
+        match = QUESTION_REF.search(question.get("text") or "")
+        ref = match.group(1) if match else None
+        if self.admin_mode == "regression":
+            with self._lock:
+                ln.admin = {"ref": ref, "mode": "regression", "result": "asked", "chosen": None}
+            self._finish(ln, "done", trace_status=trace.get("status"), replies=replies, tokens=model_tokens(trace))
+            return
+        with self._lock:
+            ln.admin = {"ref": ref, "mode": "human", "result": "waiting", "chosen": None}
+            ln.status = "awaiting_admin"
+            self._touch(ln)
+        outcome = self._await_admin(ln, ref)
+        status = "done" if outcome in ANSWERED else ("skipped" if outcome == "stopped" else "timeout")
+        error = None if status == "done" else "admin did not answer (" + outcome + ")"
+        self._finish(ln, status, trace_status=trace.get("status"), replies=replies, tokens=model_tokens(trace), error=error)
+
+    def _await_admin(self, ln: Line, ref: str | None) -> str:
+        """Human mode: poll the admin view until the question is answered, the wait runs out, or the run is stopped.
+        Returns the question's final status, or "timeout" or "stopped"."""
+        if ref is None:
+            return "timeout"
+        deadline = time.monotonic() + self.admin_wait_s
+        while True:
+            try:
+                question = next((q for q in self.client.admin_questions()["questions"] if q["ref"] == ref), None)
+            except ReplayError:
+                question = None
+            if question is not None and question["status"] != "open":
+                with self._lock:
+                    ln.admin = {**ln.admin, "result": question["status"], "chosen": question.get("chosen")}
+                    self._touch(ln)
+                return question["status"]
+            if self._stop:
+                return "stopped"
+            if time.monotonic() > deadline:
+                with self._lock:
+                    ln.admin = {**ln.admin, "result": "timeout"}
+                    self._touch(ln)
+                return "timeout"
+            time.sleep(self.poll_s)
+
 
     def _finish(self, ln: Line, status: Status, trace_status=None, replies=None, error=None, tokens=None) -> None:
         with self._lock:
@@ -248,7 +307,7 @@ class Runner:
             "trace_id": ln.trace_id, "trace_status": ln.trace_status, "tokens": ln.tokens,
             "replies": [{"kind": r.get("kind"), "text": r.get("text"), "channel": r.get("channel"),
                          "status": r.get("status"), "error": r.get("error")} for r in ln.replies],
-            "error": ln.error,
+            "admin": ln.admin, "error": ln.error,
         }
 
     def status(self) -> dict:
