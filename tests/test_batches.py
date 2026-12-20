@@ -274,5 +274,17 @@ def test_model_tokens_are_summed_over_the_llm_steps_of_one_trace():
         {"name": "llm:tier1", "output": {"input_tokens": 3941, "output_tokens": 176}},
         {"name": "history", "output": {"text": "x"}},
     ]}
-    assert model_tokens(trace) == {"input": 8448, "output": 310, "calls": 2}
-    assert model_tokens({"steps": []}) == {"input": 0, "output": 0, "calls": 0}
+    assert model_tokens(trace) == {"input": 8448, "output": 310, "calls": 2, "cost_usd": 0, "unpriced": 2, "ms": 0}
+    assert model_tokens({"steps": []}) == {"input": 0, "output": 0, "calls": 0, "cost_usd": 0, "unpriced": 0, "ms": 0}
+
+
+def test_model_cost_and_time_are_summed_and_unpriced_calls_are_counted():
+    from driver.api.replay import model_tokens
+    trace = {"steps": [
+        {"name": "llm:intent", "duration_ms": 900,
+         "output": {"input_tokens": 100, "output_tokens": 10, "cost_usd": 0.0012, "latency_ms": 850}},
+        {"name": "llm:tier1", "duration_ms": 1300, "output": {"input_tokens": 50, "output_tokens": 5, "cost_usd": None}},
+        {"name": "schedule", "duration_ms": 5000, "output": {}},
+    ]}
+    t = model_tokens(trace)
+    assert (t["cost_usd"], t["unpriced"], t["ms"], t["calls"]) == (0.0012, 1, 850 + 1300, 2)

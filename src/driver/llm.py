@@ -7,6 +7,7 @@ The API key is sent in a request header only. Errors never include the key, the 
 import json
 import logging
 import threading
+import time
 from pathlib import Path
 
 import httpx
@@ -56,14 +57,18 @@ class Budget:
         self.spent = float(data.get("spent_usd", 0.0))
         self.tokens_in = int(data.get("tokens_in", 0))
         self.tokens_out = int(data.get("tokens_out", 0))
+        self.usd = float(data.get("usd", 0.0))  # cost since the last reset (spent is never reset)
+        self.ms = int(data.get("ms", 0))  # time spent waiting on the model since the last reset
 
     def check(self) -> None:
         if self.spent >= self.cap:
             raise BudgetExceeded(f"budget reached: ${self.spent:.2f} of ${self.cap:.2f} spent")
 
-    def add(self, usd: float, tokens_in: int = 0, tokens_out: int = 0) -> None:
+    def add(self, usd: float, tokens_in: int = 0, tokens_out: int = 0, ms: int = 0) -> None:
         with self._lock:
             self.spent += usd
+            self.usd += usd
+            self.ms += ms
             self.tokens_in += tokens_in
             self.tokens_out += tokens_out
             self._save()
@@ -72,12 +77,14 @@ class Budget:
         with self._lock:
             self.tokens_in = 0
             self.tokens_out = 0
+            self.usd = 0.0
+            self.ms = 0
             self._save()
 
     def _save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps({"spent_usd": round(self.spent, 6), "tokens_in": self.tokens_in,
-                                         "tokens_out": self.tokens_out}))
+                                         "tokens_out": self.tokens_out, "usd": round(self.usd, 6), "ms": self.ms}))
 
 
 def _api_error(resp: httpx.Response) -> str:
@@ -108,6 +115,7 @@ class LlmClient:
         # temperature is not sent: the API refuses it for these models ("deprecated for this model"), so the
         # temperature settings in a goal file are kept for reference only.
         headers = {"x-api-key": self._key, "anthropic-version": API_VERSION, "content-type": "application/json"}
+        t0 = time.monotonic()
         try:
             resp = self.http.post(API_URL, headers=headers, json=body)
         except httpx.HTTPError as exc:
@@ -121,7 +129,8 @@ class LlmClient:
         data = resp.json()
         usage = data.get("usage", {})
         cost = cost_of(usage, model, self.prices)
-        self.budget.add(cost, int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0)))
+        ms = int((time.monotonic() - t0) * 1000)
+        self.budget.add(cost, int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0)), ms)
         log.info("model %s: stop=%s in=%s out=%s cost=$%.5f", model, data.get("stop_reason"),
                  data.get("usage", {}).get("input_tokens"), data.get("usage", {}).get("output_tokens"), cost)
         return {"content": data.get("content", []), "stop_reason": data.get("stop_reason"),

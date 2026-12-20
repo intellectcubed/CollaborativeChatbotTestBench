@@ -26,6 +26,13 @@ It never talks to the production calendar or to GroupMe.
     cp .env.example .env
     python -m venv .venv && . .venv/bin/activate && pip install -e ".[dev]"
 
+## Model for a run
+
+The **Run** panel on the Batch tab has a model box. Leave it blank and each call uses the model in the chatbot's
+`config/llm.toml`, as before. Fill it in (source, model, effort) and every call that every message in the run makes
+uses that model, with no escalation. The choice is for that run only: it is not saved, and it never changes
+`config/llm.toml`. The replay tool refuses a model it cannot use, and the chatbot ignores the choice for live messages.
+
 ## Admin questions (the admin feature)
 
 The chatbot can ask a human admin to choose the right action when a message is unclear. When the chatbot's

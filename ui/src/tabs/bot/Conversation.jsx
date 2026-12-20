@@ -1,15 +1,11 @@
+import { usageLine } from "../../components/usageFormat.js";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { messageTime } from "./dates.js";
 import TraceId from "../../components/TraceId.jsx";
 
 // The chatbot's model use for one message, from its trace: input and output tokens over its model calls.
 function Tokens({ t }) {
-  const n = v => Number(v || 0).toLocaleString();
-  return (
-    <span className="tokens" title={`${t.calls} model call${t.calls === 1 ? "" : "s"}`}>
-      {" · "}tokens {n(t.input)} in / {n(t.output)} out
-    </span>
-  );
+  return <span className="tokens">{" · "}{usageLine(t)}</span>;
 }
 
 function Verdicts({ ev }) {

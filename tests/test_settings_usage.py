@@ -38,8 +38,9 @@ def test_budget_tokens_are_counted_and_reset_without_touching_the_money(tmp_path
     b = Budget(5.0, tmp_path / "spend.json")
     b.add(0.25, tokens_in=1200, tokens_out=300)
     b.add(0.10, tokens_in=50, tokens_out=20)
+    assert round(b.usd, 2) == 0.35
     b.reset_tokens()
-    assert (b.tokens_in, b.tokens_out) == (0, 0)
+    assert (b.tokens_in, b.tokens_out, b.usd, b.ms) == (0, 0, 0, 0)
     assert round(b.spent, 2) == 0.35  # the cap still counts what was spent
     again = Budget(5.0, tmp_path / "spend.json")  # saved to the file
     assert round(again.spent, 2) == 0.35 and (again.tokens_in, again.tokens_out) == (0, 0)

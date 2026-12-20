@@ -30,3 +30,8 @@ def roster_csv() -> Path:
 
 def calendar_test_url() -> str:
     return os.environ.get("CALENDAR_TEST_URL", "http://localhost:7007")
+
+
+def calendar_test_api_key() -> str | None:
+    """The test calendar's CALENDAR_API_KEY (its X-API-Key). The calendar refuses every request without it."""
+    return os.environ.get("CALENDAR_TEST_API_KEY") or None

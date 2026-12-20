@@ -55,6 +55,7 @@ class Runner:
         self.live = False
         self.admin_mode = "regression"  # how an admin question is handled: regression | human
         self.admin_wait_s = 600.0  # human mode: how long to wait for the admin before the line times out
+        self.llm_override: dict | None = None  # the run's model: None uses config/llm.toml
         self._lock = threading.Lock()
         self._resume = threading.Event()
         self._stop = False
@@ -64,7 +65,8 @@ class Runner:
     # ---- control
 
     def start(self, mode: Literal["all", "range"], start: date | None = None, end: date | None = None,
-              live: bool = False, admin_mode: str = "regression", admin_wait_min: float = 10) -> None:
+              live: bool = False, admin_mode: str = "regression", admin_wait_min: float = 10,
+              llm_override: dict | None = None) -> None:
         with self._lock:
             if self.state != "idle":
                 raise RuntimeError("a run is already in progress")
@@ -72,6 +74,7 @@ class Runner:
             if not queue:
                 raise RuntimeError("nothing to run: no checked, pending lines in that selection")
             self._set_admin(admin_mode, admin_wait_min)
+            self.llm_override = llm_override
             self._claim()
             self._launch(queue, once=False, live=live)
 
@@ -82,7 +85,8 @@ class Runner:
                 raise RuntimeError("wait for the run to finish before choosing a row")
             self.current = index
 
-    def start_current(self, live: bool = False, admin_mode: str = "regression", admin_wait_min: float = 10) -> None:
+    def start_current(self, live: bool = False, admin_mode: str = "regression", admin_wait_min: float = 10,
+                      llm_override: dict | None = None) -> None:
         """Send the selected row, whatever its check box and status. When it finishes, the next row is selected."""
         with self._lock:
             if self.state != "idle":
@@ -90,6 +94,7 @@ class Runner:
             if self.current is None:
                 raise RuntimeError("choose a row first")
             self._set_admin(admin_mode, admin_wait_min)
+            self.llm_override = llm_override
             self._claim()
             ln = self.lines[self.current]
             ln.status, ln.trace_id, ln.trace_status, ln.replies, ln.error = "pending", None, None, [], None
@@ -191,7 +196,8 @@ class Runner:
             self._finish(ln, "failed", error=f"{msg.member} is not on the roster")
             return
         try:
-            sent = self.client.send(member["sender_id"], msg.text, msg.created_at.isoformat(), self.live)
+            extra = {"llm_override": self.llm_override} if self.llm_override else {}  # only when the run picks a model
+            sent = self.client.send(member["sender_id"], msg.text, msg.created_at.isoformat(), self.live, **extra)
         except ReplayError as exc:
             self._finish(ln, "failed", error=str(exc))
             return

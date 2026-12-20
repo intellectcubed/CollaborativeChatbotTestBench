@@ -101,7 +101,16 @@ export function useBatch({ botBusy }) {
   // Run Selected: the highlighted row is sent, and the driver moves the highlight on.
   const [adminMode, setAdminMode] = useState("regression");  // regression | human, sent with each run
   const [adminWait, setAdminWait] = useState(10);  // human mode: minutes to wait for the admin
-  const runBody = { mode: "current", admin_mode: adminMode, admin_wait_min: Number(adminWait) || 10 };
+  // The run's model: blank means each call uses the model in config/llm.toml, as it always has.
+  const [llmSource, setLlmSource] = useState("anthropic");
+  const [llmModel, setLlmModel] = useState("");
+  const [llmEffort, setLlmEffort] = useState("");
+  const [llmModels, setLlmModels] = useState({ anthropic: [], openrouter: [], errors: [] });
+  useEffect(() => {
+    call("/api/llm-models").then(setLlmModels).catch(e => setLlmModels({ anthropic: [], openrouter: [], errors: [e.message] }));
+  }, []);
+  const modelBody = llmModel.trim() ? { llm_source: llmSource, llm_model: llmModel.trim(), llm_effort: llmEffort || null } : {};
+  const runBody = { mode: "current", admin_mode: adminMode, admin_wait_min: Number(adminWait) || 10, ...modelBody };
   const runSelected = () => act("/api/batch/run", runBody);
 
   // Run All Checked: starts at the highlighted row and runs each checked, pending row below it that the filter shows.
@@ -158,5 +167,6 @@ export function useBatch({ botBusy }) {
     pause: () => act("/api/batch/pause"), resume: () => act("/api/batch/resume"),
     markAllPending: () => act("/api/batch/reset"),
     adminMode, setAdminMode, adminWait, setAdminWait,
+    llmSource, setLlmSource, llmModel, setLlmModel, llmEffort, setLlmEffort, llmModels,
   };
 }

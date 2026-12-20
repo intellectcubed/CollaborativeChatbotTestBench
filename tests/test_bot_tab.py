@@ -386,7 +386,7 @@ def test_a_bot_post_with_no_reply_message_ends_with_a_title(tmp_path):
 STEPS = [{"name": "llm:classify", "output": {"input_tokens": 1200, "output_tokens": 40}},
          {"name": "pii", "output": {}},
          {"name": "llm:reply", "output": {"input_tokens": 800, "output_tokens": 160}}]
-TOKENS = {"input": 2000, "output": 200, "calls": 2}
+TOKENS = {"input": 2000, "output": 200, "calls": 2, "cost_usd": 0, "unpriced": 2, "ms": 0}
 
 
 class Counted(ChatReplay):

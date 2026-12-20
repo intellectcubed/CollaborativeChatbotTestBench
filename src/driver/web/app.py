@@ -47,6 +47,9 @@ class RunRequest(BaseModel):
     end: date | None = None
     admin_mode: str = "regression"  # regression: record an admin question and continue; human: wait for the answer
     admin_wait_min: float = 10  # human mode: minutes to wait for the admin before the line times out
+    llm_source: str | None = None  # the run's model; all empty: each call uses config/llm.toml
+    llm_model: str | None = None
+    llm_effort: str | None = None
 
 
 class AdminReplyRequest(BaseModel):
@@ -79,7 +82,7 @@ def create_app(client: ReplayClient | None = None, poll_s: float = 1.0, timeout_
     roster_csv = roster_path or config.roster_csv()
     manual = ManualChat(client, lambda: roster_file.load(roster_csv), poll_s=poll_s, timeout_s=timeout_s)
     # The week preview reads the test calendar only; CalendarService refuses any other address.
-    week = WeekReader(lambda: calendar or CalendarService(config.calendar_test_url()))
+    week = WeekReader(lambda: calendar or CalendarService(config.calendar_test_url(), api_key=config.calendar_test_api_key()))
     # One global setting, in memory. It starts off, so a restart never turns live calendar changes on.
     settings_state = {"live": False}
 
@@ -125,14 +128,16 @@ def create_app(client: ReplayClient | None = None, poll_s: float = 1.0, timeout_
     def usage():
         """Tokens used by the driver's own model calls (the bot), and the budget. Batch runs use the chatbot's models."""
         if llm is None:
-            return {"tokens_in": 0, "tokens_out": 0, "spent_usd": None, "cap_usd": None, "key_set": False}
+            return {"tokens_in": 0, "tokens_out": 0, "usd": 0, "ms": 0, "spent_usd": None, "cap_usd": None,
+                    "key_set": False}
         b = llm.budget
-        return {"tokens_in": b.tokens_in, "tokens_out": b.tokens_out, "spent_usd": round(b.spent, 4),
-                "cap_usd": b.cap, "key_set": True}
+        # tokens, usd and ms count since the last reset; spent_usd is all the money spent, which the cap watches
+        return {"tokens_in": b.tokens_in, "tokens_out": b.tokens_out, "usd": round(b.usd, 6), "ms": b.ms,
+                "spent_usd": round(b.spent, 4), "cap_usd": b.cap, "key_set": True}
 
     @app.post("/api/usage/reset")
     def usage_reset():
-        """Clears the token counts. The money spent is not cleared: the budget cap still applies."""
+        """Clears the token, cost and time counts. The money spent is not cleared: the budget cap still applies."""
         if llm is None:
             return {"ok": True}
         llm.budget.reset_tokens()
@@ -191,6 +196,22 @@ def create_app(client: ReplayClient | None = None, poll_s: float = 1.0, timeout_
             raise HTTPException(409, str(exc))
         return {"ok": True}
 
+    def run_model(req: RunRequest) -> dict | None:
+        """The model every call of a run uses, or None to use config/llm.toml. Checked before the run starts."""
+        if not (req.llm_model or "").strip():
+            return None
+        if req.llm_source not in ("anthropic", "openrouter"):
+            raise HTTPException(422, "llm_source must be anthropic or openrouter")
+        return {"source": req.llm_source, "model": req.llm_model.strip(), "effort": req.llm_effort or None}
+
+    @app.get("/api/llm-models")
+    def llm_models():
+        """The models the replay tool offers for a run's model (its own list, from the chatbot's providers)."""
+        try:
+            return client.llm_models()
+        except ReplayError as exc:
+            raise HTTPException(502, str(exc))
+
     @app.post("/api/batch/run")
     def run(req: RunRequest):
         if req.mode not in ("all", "range", "current"):
@@ -199,14 +220,16 @@ def create_app(client: ReplayClient | None = None, poll_s: float = 1.0, timeout_
             raise HTTPException(422, "a range needs a start and an end date")
         if req.admin_mode not in ("regression", "human"):
             raise HTTPException(422, "admin_mode must be regression or human")
+        llm_override = run_model(req)
         runner = current()
         live = settings_state["live"]  # the Live Calendar checkbox, global
         try:
             if req.mode == "current":
-                runner.start_current(live=live, admin_mode=req.admin_mode, admin_wait_min=req.admin_wait_min)
+                runner.start_current(live=live, admin_mode=req.admin_mode, admin_wait_min=req.admin_wait_min,
+                                     llm_override=llm_override)
             else:
                 runner.start(req.mode, req.start, req.end, live=live, admin_mode=req.admin_mode,
-                             admin_wait_min=req.admin_wait_min)
+                             admin_wait_min=req.admin_wait_min, llm_override=llm_override)
         except RuntimeError as exc:
             raise HTTPException(409, str(exc))
         return {"ok": True}

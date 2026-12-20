@@ -13,10 +13,14 @@ Put a banner at the top of the page that gives a description of the configuratio
 - Title: Chatbot Testing Workbench
 - Live Calendar checkbox
 - Model usage panel:
-  - **Chatbot tokens** in and out for this page session, added up from the token counts in the status answers
-    (Bot tab replies and Batch tab rows), each message counted once. **Reset tokens** sets them to zero.
-  - **Bot tokens** and the **budget**: the bot's own tester and judge models. Read when the page opens, when a bot
-    run ends, and after Reset. The page does not poll `/api/usage`.
+  - **Chatbot** tokens in and out, **cost**, **model time**, calls and messages since the last Reset, added up from
+    each message's trace (Bot tab replies and Batch tab rows), each message counted once. Cost is the chatbot's own
+    `cost_usd` per model call; a call with no price adds nothing and is shown as "+N unpriced". Model time is the sum
+    of each call's `latency_ms`: time waiting on the model, not the wall-clock time of the run. **Reset** sets all
+    of it to zero.
+  - **Bot** tokens, cost and model time since Reset, and the **budget** (all money the bot has spent; Reset does not
+    clear it): the bot's own tester and judge models. Read when the page opens, when a bot run ends, and after Reset.
+    The page does not poll `/api/usage`.
 
 ---
 

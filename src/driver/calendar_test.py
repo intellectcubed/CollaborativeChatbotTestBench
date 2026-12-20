@@ -32,13 +32,15 @@ def check_url(url: str) -> str:
 
 
 class CalendarService:
-    def __init__(self, base_url: str, http: httpx.Client | None = None, timeout: float = 15.0) -> None:
+    def __init__(self, base_url: str, http: httpx.Client | None = None, timeout: float = 15.0,
+                 api_key: str | None = None) -> None:
         self.base = check_url(base_url)
         self.http = http or httpx.Client(timeout=timeout)
+        self.headers = {"X-API-Key": api_key} if api_key else {}
 
     def _get(self, action: str, **params) -> dict:
         try:
-            resp = self.http.get(self.base, params={"action": action, **params})
+            resp = self.http.get(self.base, params={"action": action, **params}, headers=self.headers)
             resp.raise_for_status()
             data = resp.json()
         except (httpx.HTTPError, ValueError) as exc:

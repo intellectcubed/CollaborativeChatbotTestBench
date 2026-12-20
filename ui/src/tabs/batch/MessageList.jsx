@@ -1,3 +1,4 @@
+import { usageLine } from "../../components/usageFormat.js";
 import TraceId from "../../components/TraceId.jsx";
 // The scrollable list of messages. The highlighted row is blue (the one Run Selected sends), a row being sent is yellow,
 // a failed row is red. A click on a row selects it. Each row has a check box for Run All Checked.
@@ -24,7 +25,7 @@ export default function MessageList({ lines, current, onSelect, onCheck, empty }
                 <td>
                   {ln.status === "done" && !ln.replies.length ? "done (no reply)" : ln.status}
                   {ln.trace_id && <div className="status"><TraceId id={ln.trace_id} /> · {ln.trace_status || ""}</div>}
-                  {ln.tokens && <div className="status">model tokens in {ln.tokens.input} · out {ln.tokens.output}</div>}
+                  {ln.tokens && <div className="status">model {usageLine(ln.tokens)}</div>}
                   {ln.admin && <div className="status">admin: {ln.admin.mode === "human"
                     ? (ln.admin.result === "waiting" ? "waiting for the admin's answer" : `answered: ${ln.admin.result}`)
                     : "question recorded"}{ln.admin.ref ? ` · ref ${ln.admin.ref}` : ""}</div>}

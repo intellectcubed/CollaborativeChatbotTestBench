@@ -131,7 +131,8 @@ class BotManager:
                 raise PriceMissing(model)
         if self.llm.budget.spent >= self.llm.budget.cap:
             raise BudgetExceeded(f"budget reached: ${self.llm.budget.spent:.2f} of ${self.llm.budget.cap:.2f} spent")
-        calendar = self.calendar_override or CalendarService(self.calendar_url or config.calendar_test_url())  # guard
+        calendar = self.calendar_override or CalendarService(self.calendar_url or config.calendar_test_url(),
+                                                             api_key=config.calendar_test_api_key())  # guard
         members = self.replay.members()
         sender_ids = {m["member"]: str(m["sender_id"]) for m in members}
         for p in set(goal["personas"]):
